@@ -40,7 +40,7 @@
             </a>
             <nav class="hidden md:flex items-center gap-6 text-xs font-semibold text-gray-300">
                 <a href="index.html" class="text-amber-400 font-bold">Home</a>
-                <a href="performances.html" class="hover:text-amber-400 transition-colors">Performances</a>
+                <a href="performances.html" data-performances-link class="hidden hover:text-amber-400 transition-colors">Performances</a>
                 <a href="services.html" class="hover:text-amber-400 transition-colors">Consultations</a>
                 <a href="store.html" class="hover:text-amber-400 transition-colors">Studio Store</a>
                 <a href="donate.html" class="hover:text-amber-400 transition-colors">Donate</a>
@@ -70,7 +70,7 @@
                 <a href="#instructors" class="px-8 py-4 rounded-xl gradient-btn text-white text-xs font-bold uppercase tracking-wider shadow-2xl flex items-center gap-2">
                     Meet Our Instructors
                 </a>
-                <a href="performances.html" class="px-8 py-4 rounded-xl glass-card border border-white/20 text-white text-xs font-bold uppercase tracking-wider hover:border-amber-400 hover:text-amber-300 transition-all">
+                <a href="performances.html" data-performances-link class="hidden px-8 py-4 rounded-xl glass-card border border-white/20 text-white text-xs font-bold uppercase tracking-wider hover:border-amber-400 hover:text-amber-300 transition-all">
                     Watch Performances
                 </a>
             </div>
@@ -93,8 +93,8 @@
             </div>
         </section>
 
-        <!-- Spotlight Performances Section -->
-        <section id="spotlight-performances" class="space-y-8 scroll-mt-24">
+        <!-- Spotlight Performances Section (hidden by default until verified enabled & non-empty) -->
+        <section id="spotlight-performances" class="hidden space-y-8 scroll-mt-24">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                 <div class="space-y-2">
                     <span class="px-3.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-widest bg-pink-500/15 text-pink-300 border border-pink-500/30 inline-block">
@@ -103,15 +103,13 @@
                     <h2 class="text-3xl sm:text-4xl font-extrabold text-white font-heading">Spotlight Performances</h2>
                     <p class="text-purple-300 text-xs sm:text-sm">Recent recitals, competition routines, and student showcases.</p>
                 </div>
-                <a href="performances.html" class="px-5 py-3 rounded-xl glass-card border border-amber-400/30 text-amber-300 hover:text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 shrink-0">
+                <a href="performances.html" data-performances-link class="px-5 py-3 rounded-xl glass-card border border-amber-400/30 text-amber-300 hover:text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 shrink-0">
                     <span>Full Archive</span>
                     <i data-lucide="arrow-right" class="w-4 h-4"></i>
                 </a>
             </div>
 
-            <div id="index-performances-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                <div class="col-span-full text-center text-gray-400 text-xs py-8">Loading spotlight performances...</div>
-            </div>
+            <div id="index-performances-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8"></div>
         </section>
 
         <!-- Registration Inquiry Section with Centered Turnstile Captcha -->
@@ -166,7 +164,7 @@
 
                 <!-- Centered Cloudflare Turnstile Captcha Widget -->
                 <div class="pt-2 flex flex-col items-center justify-center overflow-x-auto max-w-full">
-                    <div class="cf-turnstile" data-sitekey="0x4AAAAAAGBLiOGaGdFog41K" data-theme="dark"></div>
+                    <div class="cf-turnstile" data-sitekey="1x00000000000000000000AA" data-theme="dark"></div>
                     <p id="captcha-error" class="hidden text-rose-400 text-xs mt-1.5 font-semibold text-center">
                         Please complete the security verification before submitting.
                     </p>
@@ -240,42 +238,55 @@
             return match ? match[1] : '';
         }
 
+        function setPerformancesVisibility(isVisible) {
+            const section = document.getElementById('spotlight-performances');
+            if (section) {
+                section.classList.toggle('hidden', !isVisible);
+            }
+
+            document.querySelectorAll('[data-performances-link]').forEach(el => {
+                el.classList.toggle('hidden', !isVisible);
+            });
+        }
+
         async function fetchSpotlightPerformances() {
-            const grid = document.getElementById('index-performances-grid');
-            if (!grid || !_supabase) return;
+            if (!_supabase) {
+                setPerformancesVisibility(false);
+                return;
+            }
 
             try {
-                const { data, error } = await _supabase
-                    .from('cvs_performances')
-                    .select('*')
-                    .order('featured', { ascending: false })
-                    .order('created_at', { ascending: false })
-                    .limit(3);
+                const [settingsRes, videosRes] = await Promise.all([
+                    _supabase.from('cvs_site_settings').select('show_performances').eq('id', 'main').single(),
+                    _supabase
+                        .from('cvs_performances')
+                        .select('*')
+                        .order('featured', { ascending: false })
+                        .order('created_at', { ascending: false })
+                        .limit(3)
+                ]);
 
-                if (error) throw error;
-                spotlightVideos = data || [];
+                const sectionEnabled = settingsRes.data ? Boolean(settingsRes.data.show_performances) : true;
+                const videos = (!videosRes.error && Array.isArray(videosRes.data)) ? videosRes.data : [];
+
+                if (!sectionEnabled || videos.length === 0) {
+                    spotlightVideos = [];
+                    setPerformancesVisibility(false);
+                    return;
+                }
+
+                spotlightVideos = videos;
+                setPerformancesVisibility(true);
                 renderSpotlightPerformances(spotlightVideos);
             } catch (err) {
                 console.warn('Spotlight performances load issue:', err);
-                renderSpotlightPerformances([]);
+                setPerformancesVisibility(false);
             }
         }
 
         function renderSpotlightPerformances(videos) {
             const grid = document.getElementById('index-performances-grid');
             if (!grid) return;
-
-            if (!videos || videos.length === 0) {
-                grid.innerHTML = `
-                    <div class="col-span-full glass-card rounded-3xl p-8 text-center space-y-3">
-                        <p class="text-sm font-bold text-white">New performance highlights are being posted soon!</p>
-                        <a href="performances.html" class="inline-block px-5 py-2.5 rounded-xl gradient-btn text-white text-xs font-bold uppercase tracking-wider">
-                            Visit Performance Archive
-                        </a>
-                    </div>
-                `;
-                return;
-            }
 
             grid.innerHTML = videos.map(v => {
                 const ytId = extractYouTubeId(v.youtube_url);
